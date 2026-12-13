@@ -1,0 +1,84 @@
+name: KaloriaKonyha Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare application
+        run: |
+          mkdir -p www
+          cp index.html manifest.webmanifest sw.js icon-192.png icon-512.png www/
+          npm init -y
+          npm install --save-exact @capacitor/core@7.4.3 @capacitor/cli@7.4.3 @capacitor/android@7.4.3
+          npx cap init "KalóriaKonyha" hu.applink68.kaloriakonyha --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure Android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+          s = re.sub(r'versionCode\s+\d+', 'versionCode ' + os.environ['GITHUB_RUN_NUMBER'], s)
+          s = re.sub(r'versionName\s+"[^"]+"', 'versionName "1.2.' + os.environ['GITHUB_RUN_NUMBER'] + '"', s)
+          p.write_text(s)
+          PY
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Sign APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          KEYSTORE="$RUNNER_TEMP/kaloriakonyha.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$TOOLS" sign \
+            --ks "$KEYSTORE" \
+            --ks-key-alias kaloriakonyha \
+            --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out KaloriaKonyha.apk \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$TOOLS" verify KaloriaKonyha.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KaloriaKonyha-APK
+          path: KaloriaKonyha.apk
