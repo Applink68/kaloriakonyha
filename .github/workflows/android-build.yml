@@ -26,8 +26,8 @@ jobs:
           java-version: '21'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - name: Prepare application
         run: |
           mkdir -p www
